@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Centros de transformación Endesa · Andalucía</title>
+<meta name="theme-color" content="#1240e0">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="CT Endesa">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css">
+<style>
+:root{--bg:#fff;--ink:#14181f;--mut:#5b6573;--line:#dfe3ea;--acc:#1240e0;--warn:#b54708;--panel:#f5f7fb}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1118;--ink:#e8ebf0;--mut:#9aa4b2;--line:#273041;--acc:#6f8fff;--panel:#141a24}}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;display:grid;grid-template-columns:360px 1fr;grid-template-rows:100%}
+aside{display:flex;flex-direction:column;border-right:1px solid var(--line);overflow:hidden}
+header{padding:14px 16px;background:var(--acc);color:#fff}
+header h1{margin:0;font-size:18px;line-height:1.2}
+header p{margin:4px 0 0;font-size:13px;opacity:.85}
+.ref{padding:12px 16px;display:grid;gap:8px;border-bottom:1px solid var(--line)}
+.ref .row input{flex:1 1 140px}
+.ctl{padding:12px 16px;display:grid;gap:10px;border-bottom:1px solid var(--line);background:var(--panel)}
+label{font-size:13px;color:var(--mut);display:grid;gap:4px}
+select,input[type=text],input[type=search]{font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);width:100%}
+.chk{display:flex;gap:8px;align-items:center;color:var(--ink);font-size:14px}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+button{font:inherit;font-size:14px;padding:9px 12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;min-height:40px}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600;flex:1}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#status{font-size:13px;color:var(--mut);min-height:1.4em}
+#status.err{color:var(--warn)}
+.stats{display:flex;gap:6px;flex-wrap:wrap}
+.pill{font-size:12px;padding:3px 8px;border-radius:99px;background:var(--bg);border:1px solid var(--line)}
+#list{flex:1;overflow-y:auto;margin:0;padding:0;list-style:none}
+#list li{display:flex;align-items:stretch;border-bottom:1px solid var(--line)}
+#list a.go{flex:1;display:block;padding:10px 16px;color:inherit;text-decoration:none}
+#list a.go:hover,#list a.go:focus-visible{background:var(--panel)}
+#list b{display:block;font-size:15px}
+#list small{display:block;color:var(--mut)}
+#list .gm{display:inline-block;margin-top:6px;padding:7px 12px;border-radius:8px;background:var(--acc);color:#fff;font-weight:600;font-size:14px}
+#list button.see{border:0;border-left:1px solid var(--line);border-radius:0;background:transparent;color:var(--acc);font-size:13px;width:84px;flex:none}
+#list li.one a.go{padding:16px}#list li.one b{font-size:18px}#list li.one .gm{font-size:16px;padding:12px 16px;display:block;text-align:center}
+#list li.more{padding:10px 16px}
+.hide{display:none!important}
+#map{height:100%}
+.dot{width:12px;height:12px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px #0006}
+.pop td{padding:1px 6px 1px 0;vertical-align:top;font-size:12px}
+.pop td:first-child{color:#666}
+details{font-size:13px}
+summary{cursor:pointer;min-height:28px}
+#opts{font-size:15px}#opts>summary{font-size:14px;font-weight:600}#opts[open]>summary{margin-bottom:10px}#opts>div{display:grid;gap:10px}
+@media(max-width:760px){html,body{height:auto}body{grid-template-columns:1fr;grid-template-rows:auto 60vh}aside{border-right:0;overflow:visible}#list{max-height:45vh}#map{grid-row:2}header{padding-top:max(14px,env(safe-area-inset-top))}}
+</style>
+</head>
+<body>
+<aside>
+  <header>
+    <h1>Centros de transformación · Endesa</h1>
+    <p>Datos abiertos de OpenStreetMap (e-distribución / antigua Sevillana)</p>
+  </header>
+  <form class="ref" id="refForm">
+    <label for="refQ">Buscar un CT por su número</label>
+    <div class="row">
+      <input type="search" id="refQ" inputmode="search" placeholder="Ej.: 12345 o CT-12345" autocomplete="off">
+      <button class="pri" id="refGo" type="submit">Buscar nº</button>
+    </div>
+    <label class="chk"><input type="checkbox" id="refExact" checked> Número exacto (si no, también los que lo contienen)</label>
+    <button id="gps" type="button" title="Ver los CT que tengo cerca">Ver los CT cerca de mi ubicación</button>
+  </form>
+  <div class="ctl">
+    <details id="opts" open><summary>Buscar por zona</summary><div>
+    <label>Zona de búsqueda
+      <select id="zona">
+        <option value="view">Lo que se ve en el mapa</option>
+        <option value="ES-AL">Almería</option><option value="ES-CA">Cádiz</option>
+        <option value="ES-CO">Córdoba</option><option value="ES-GR">Granada</option>
+        <option value="ES-H">Huelva</option><option value="ES-J">Jaén</option>
+        <option value="ES-MA">Málaga</option><option value="ES-SE" selected>Sevilla</option>
+        <option value="ES-AN">Toda Andalucía (lento)</option>
+      </select>
+    </label>
+    <label>Operador (expresión regular)
+      <input type="text" id="op" value="endesa|sevillana|e-?distribuci|edistribuci">
+    </label>
+    <label class="chk"><input type="checkbox" id="sinop" checked> Incluir los que no tienen operador indicado</label>
+    <label class="chk"><input type="checkbox" id="sub"> Incluir también subestaciones (AT/MT)</label>
+    <label class="chk"><input type="checkbox" id="trf" checked> Incluir transformadores de poste/intemperie</label>
+    <div class="row">
+      <button class="pri" id="go">Buscar</button>
+    </div>
+    </div></details>
+    <div id="status">Elige una zona y pulsa Buscar.</div>
+    <div class="stats" id="stats"></div>
+    <input type="search" id="q" class="hide" placeholder="Filtrar esta lista (opcional)…" aria-label="Filtrar la lista de resultados">
+    <div class="row">
+      <button id="xcsv" disabled>CSV</button>
+      <button id="xgeo" disabled>GeoJSON</button>
+      <button id="xkml" disabled>KML (Google Earth)</button>
+    </div>
+    <details><summary>Notas sobre los datos</summary>
+      <p>Los puntos vienen de OpenStreetMap, mapeados por voluntarios: no es el inventario oficial de Endesa y faltarán CT o habrá algunos desactualizados. En Andalucía casi toda la distribución es de e-distribución, por eso los CT sin operador se incluyen por defecto (desmárcalo si solo quieres los etiquetados).</p>
+      <p>Servidor: <select id="srv" aria-label="Servidor Overpass">
+        <option>https://overpass-api.de/api/interpreter</option>
+        <option>https://overpass.kumi.systems/api/interpreter</option>
+        <option>https://overpass.private.coffee/api/interpreter</option>
+      </select></p>
+    </details>
+  </div>
+  <ul id="list"></ul>
+</aside>
+<div id="map"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const COL = {ct:'#1240e0', trf:'#0e9f6e', sub:'#d92d20'};
+const LBL = {ct:'Centro de transformación', trf:'Transformador poste/intemperie', sub:'Subestación'};
+
+const map = L.map('map').setView([37.39, -5.99], 11);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19, attribution: '&copy; colaboradores de OpenStreetMap'
+}).addTo(map);
+const layer = L.markerClusterGroup({disableClusteringAtZoom: 17, chunkedLoading: true});
+map.addLayer(layer);
+
+let all = [], shown = [], meMarker = null, byRef = '';
+
+function status(t, err){ $('status').textContent = t; $('status').className = err ? 'err' : ''; }
+
+function buildQuery(){
+  const z = $('zona').value;
+  let head, filt;
+  if (z === 'view') {
+    if (map.getZoom() < 11) throw new Error('Acerca más el mapa (zoom 11 o más) o elige una provincia.');
+    const b = map.getBounds();
+    head = ''; filt = `(${b.getSouth()},${b.getWest()},${b.getNorth()},${b.getEast()})`;
+  } else {
+    head = `area["ISO3166-2"="${z}"]->.a;`; filt = '(area.a)';
+  }
+  return `[out:json][timeout:300];${head}(nwr["power"="substation"]${filt};nwr["power"="transformer"]${filt};);out center tags;`;
+}
+
+function classify(t){
+  if (t.power === 'transformer') return 'trf';
+  const s = (t.substation || '').toLowerCase();
+  if (s === 'minor_distribution') return 'ct';
+  if (s) return 'sub';
+  const v = Math.max(0, ...String(t.voltage || '').split(/[;,]/).map(Number).filter(n => !isNaN(n)));
+  return v >= 30000 ? 'sub' : 'ct';
+}
+
+async function overpass(q){
+  const r = await fetch($('srv').value, {method:'POST', body: 'data=' + encodeURIComponent(q),
+    headers:{'Content-Type':'application/x-www-form-urlencoded'}});
+  if (!r.ok) throw new Error(r.status === 429 || r.status === 504
+    ? 'El servidor está ocupado. Espera un minuto o cambia de servidor en "Notas".'
+    : 'Error del servidor: HTTP ' + r.status);
+  return parse(await r.json());
+}
+const netErr = e => status(/fetch|network/i.test(e.message) ? 'No se pudo conectar. Comprueba tu conexión o cambia de servidor en "Notas".' : e.message, true);
+
+async function search(){
+  let q;
+  try { q = buildQuery(); } catch(e){ status(e.message, true); return; }
+  $('go').disabled = true; byRef = '';
+  status('Consultando OpenStreetMap… (una provincia puede tardar 30-90 s)');
+  try { all = await overpass(q); apply(); }
+  catch(e){ netErr(e); }
+  finally { $('go').disabled = false; }
+}
+
+async function refSearch(ev){
+  ev.preventDefault();
+  const raw = $('refQ').value.trim();
+  if (!raw) { status('Escribe el número del CT.', true); $('refQ').focus(); return; }
+  const lit = raw.replace(/["\\]/g, '').replace(/[.*+?^${}()|[\]]/g, '\\$&');
+  const pat = $('refExact').checked ? `(^|[^0-9A-Za-z])${lit}([^0-9A-Za-z]|$)` : lit;
+  const ovp = pat.replace(/\\/g, '\\\\');
+  const q = `[out:json][timeout:180];area["ISO3166-2"="ES-AN"]->.a;nwr["power"~"^(substation|transformer)$"][~"^(ref|name|description|ref:.*)$"~"${ovp}",i](area.a);out center tags;`;
+  $('refGo').disabled = true; $('refQ').blur();
+  all = []; shown = []; layer.clearLayers(); $('list').innerHTML = ''; $('stats').innerHTML = '';
+  status(`Buscando el CT «${raw}» en toda Andalucía…`);
+  try {
+    all = await overpass(q); byRef = raw; $('q').value = '';
+    apply();
+    if (shown.length === 1) layer.zoomToShowLayer(shown[0].m, () => shown[0].m.openPopup());
+    if (shown.length) $('list').scrollIntoView({behavior: 'smooth', block: 'start'});
+  } catch(e){ netErr(e); }
+  finally { $('refGo').disabled = false; }
+}
+
+function parse(d){
+    return d.elements.map(e => {
+      const t = e.tags || {};
+      const lat = e.lat ?? e.center?.lat, lon = e.lon ?? e.center?.lon;
+      return {id: e.type + '/' + e.id, lat, lon, kind: classify(t), tags: t,
+        name: t.name || t['name:es'] || '', ref: t.ref || t['ref:edistribucion'] || t['ref:endesa'] || '',
+        operator: t.operator || t.owner || '',
+        place: t['addr:city'] || t['is_in:municipality'] || t['addr:street'] || ''};
+    }).filter(p => p.lat != null);
+}
+
+function apply(){
+  let re;
+  try { re = new RegExp($('op').value || '.', 'i'); } catch { status('La expresión de operador no es válida.', true); return; }
+  const sinop = $('sinop').checked, sub = $('sub').checked, trf = $('trf').checked;
+  const q = $('q').value.trim().toLowerCase();
+  shown = all.filter(p => {
+    if (byRef) return !q || [p.name, p.ref, p.operator, p.place, p.id].join(' ').toLowerCase().includes(q);
+    if (p.kind === 'sub' && !sub) return false;
+    if (p.kind === 'trf' && !trf) return false;
+    const hay = [p.operator, p.name, p.tags.owner].join(' ');
+    if (p.operator ? !re.test(hay) : !(sinop || re.test(hay))) return false;
+    if (q && ![p.name, p.ref, p.operator, p.place, p.id].join(' ').toLowerCase().includes(q)) return false;
+    return true;
+  });
+  render();
+}
+
+function gmaps(p){ return `https://www.google.com/maps/search/?api=1&query=${p.lat.toFixed(6)}%2C${p.lon.toFixed(6)}`; }
+
+function popup(p){
+  const rows = Object.entries(p.tags).map(([k,v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('');
+  return `<b>${esc(p.name || LBL[p.kind])}</b><br><small>${esc(LBL[p.kind])}</small>
+    <table class="pop">${rows}</table>
+    <a href="${gmaps(p)}" target="_blank" rel="noopener"><b>Abrir en Google Maps</b></a> ·
+    <a href="https://www.openstreetmap.org/${esc(p.id)}" target="_blank" rel="noopener">Ver en OSM</a><br>
+    <small>${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}</small>`;
+}
+
+function render(){
+  layer.clearLayers();
+  const markers = shown.map(p => {
+    const m = L.marker([p.lat, p.lon], {icon: L.divIcon({className:'', html:`<div class="dot" style="background:${COL[p.kind]}"></div>`, iconSize:[12,12]})});
+    m.bindPopup(() => popup(p), {maxWidth: 300});
+    p.m = m; return m;
+  });
+  layer.addLayers(markers);
+  const c = {ct:0, trf:0, sub:0}; shown.forEach(p => c[p.kind]++);
+  $('stats').innerHTML = Object.keys(c).filter(k => c[k]).map(k =>
+    `<span class="pill" style="border-color:${COL[k]}">${esc(LBL[k])}: ${c[k]}</span>`).join('');
+  status(byRef
+    ? (shown.length ? `${shown.length} resultado${shown.length > 1 ? 's' : ''} para el nº «${byRef}».` : `No hay ningún CT con el nº «${byRef}» en OpenStreetMap. Prueba sin «Número exacto».`)
+    : `${shown.length} de ${all.length} elementos descargados.`);
+  const max = 500;
+  $('q').classList.toggle('hide', !!byRef || all.length < 2);
+  $('list').innerHTML = shown.slice(0, max).map((p, i) =>
+    `<li class="${shown.length === 1 ? 'one' : ''}"><a class="go" href="${gmaps(p)}" target="_blank" rel="noopener">
+       <b>${esc(p.ref ? 'CT ' + p.ref.replace(/^c\.?\s*t\.?[\s-]*/i, '') : (p.name || LBL[p.kind]))}</b>
+       <small>${esc([p.ref && p.name, LBL[p.kind], p.operator || 'sin operador', p.place].filter(Boolean).join(' · '))}</small>
+       <span class="gm">Abrir en Google Maps ›</span></a>
+       <button class="see" type="button" data-i="${i}">Ver en el mapa</button></li>`).join('')
+    + (shown.length > max ? `<li class="more"><small>…y ${shown.length - max} más (filtra la lista o exporta)</small></li>` : '');
+  ['xcsv','xgeo','xkml'].forEach(id => $(id).disabled = !shown.length);
+  if (shown.length && (byRef || $('zona').value !== 'view')) map.fitBounds(layer.getBounds(), {maxZoom: 15});
+}
+
+$('list').addEventListener('click', e => {
+  const b = e.target.closest('button.see'); if (!b) return;
+  const p = shown[+b.dataset.i]; if (!p) return;
+  $('map').scrollIntoView({behavior: 'smooth', block: 'center'});
+  layer.zoomToShowLayer(p.m, () => p.m.openPopup());
+});
+
+function download(name, text, type){
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], {type}));
+  a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+const stamp = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
+const fname = ext => `ct-endesa-${byRef ? 'n' + byRef : $('zona').selectedOptions[0].text.toLowerCase().replace(/[^a-z0-9]+/g,'-')}-${stamp()}.${ext}`;
+
+$('xcsv').onclick = () => {
+  const cols = ['id','tipo','nombre','ref','operador','municipio','lat','lon','tension','google_maps'];
+  const q = v => `"${String(v ?? '').replace(/"/g,'""')}"`;
+  const lines = shown.map(p => [p.id, LBL[p.kind], p.name, p.ref, p.operator, p.place, p.lat, p.lon, p.tags.voltage,
+    `https://www.google.com/maps?q=${p.lat},${p.lon}`].map(q).join(';'));
+  download(fname('csv'), '﻿' + cols.join(';') + '\n' + lines.join('\n'), 'text/csv');
+};
+$('xgeo').onclick = () => download(fname('geojson'), JSON.stringify({type:'FeatureCollection', features: shown.map(p => ({
+  type:'Feature', geometry:{type:'Point', coordinates:[p.lon, p.lat]},
+  properties:{id:p.id, tipo:LBL[p.kind], ...p.tags}}))}), 'application/geo+json');
+$('xkml').onclick = () => {
+  const pm = shown.map(p => `<Placemark><name>${esc(p.name || p.ref || LBL[p.kind])}</name><description>${esc([LBL[p.kind], p.operator, p.ref && 'Ref. ' + p.ref, p.id].filter(Boolean).join(' | '))}</description><Point><coordinates>${p.lon},${p.lat},0</coordinates></Point></Placemark>`).join('\n');
+  download(fname('kml'), `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>CT Endesa</name>\n${pm}\n</Document></kml>`, 'application/vnd.google-earth.kml+xml');
+};
+
+$('go').onclick = search;
+$('refForm').addEventListener('submit', refSearch);
+['op','sinop','sub','trf'].forEach(id => $(id).addEventListener('change', () => { if (all.length && !byRef) apply(); }));
+$('q').addEventListener('input', () => all.length && apply());
+$('gps').onclick = () => {
+  if (!window.isSecureContext) { status('La ubicación solo funciona con la app publicada en internet (dirección https://…). Abierta como archivo en el móvil, el navegador la bloquea.', true); return; }
+  if (!navigator.geolocation) { status('Tu navegador no permite geolocalización.', true); return; }
+  status('Buscando tu ubicación…');
+  const fail = (err, retried) => {
+    if (err.code !== 1 && !retried) { getPos(false, true); return; }
+    const local = location.protocol !== 'https:';
+    status(err.code === 1
+      ? (local
+        ? 'Abierta como archivo (vista previa de Archivos, WhatsApp, Claude…) el móvil no da la ubicación. Ábrela desde su dirección https:// en Safari o Chrome. Mientras tanto: mueve el mapa hasta tu zona y pulsa Buscar en «Buscar por zona».'
+        : 'Permiso de ubicación denegado. iPhone: Ajustes → Privacidad y seguridad → Localización → Safari (o Sitios web de Safari) → «Al usarse». Android: permisos de ubicación de Chrome. Luego vuelve a pulsar.')
+      : 'No se pudo obtener la ubicación. Comprueba que la ubicación del móvil esté activada. También puedes mover el mapa hasta tu zona y pulsar Buscar en «Buscar por zona».', true);
+    $('opts').open = true; $('zona').value = 'view';
+  };
+  const getPos = (high, retried) => navigator.geolocation.getCurrentPosition(ok, e => fail(e, retried), {enableHighAccuracy: high, timeout: high ? 10000 : 20000, maximumAge: 60000});
+  const ok = pos => {
+    const ll = [pos.coords.latitude, pos.coords.longitude];
+    if (meMarker) meMarker.remove();
+    meMarker = L.circleMarker(ll, {radius: 8, color:'#fff', weight:3, fillColor:'#f79009', fillOpacity:1}).addTo(map).bindPopup('Estás aquí');
+    map.setView(ll, 15); $('zona').value = 'view';
+    $('opts').open = true;
+    status('Ubicación encontrada. Pulsa Buscar para ver los CT de alrededor.');
+  };
+  getPos(true, false);
+};
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+try { if (matchMedia('(max-width:760px)').matches) $('opts').open = false; } catch {}
+}
+</script>
+</body>
+</html>
