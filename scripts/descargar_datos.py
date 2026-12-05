@@ -45,6 +45,7 @@ def main():
         elementos.append({"id": f'{e["type"]}/{e["id"]}', "lat": round(lat, 7), "lon": round(lon, 7), "tags": tags})
     elementos.sort(key=lambda x: x["id"])
     salida = pathlib.Path(__file__).resolve().parent.parent / "data" / "sevilla.json"
+    salida.parent.mkdir(parents=True, exist_ok=True)
     previo = json.loads(salida.read_text()) if salida.exists() else {}
     if previo.get("elementos") == elementos:
         print("Sin cambios"); return
