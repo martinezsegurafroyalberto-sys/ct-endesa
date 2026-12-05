@@ -67,12 +67,13 @@ summary{cursor:pointer;min-height:28px}
     <p>Datos abiertos de OpenStreetMap (e-distribución / antigua Sevillana)</p>
   </header>
   <form class="ref" id="refForm">
-    <label for="refQ">Buscar un CT por su número</label>
+    <label for="refQ">Buscar un CT por su número (provincia de Sevilla)</label>
     <div class="row">
       <input type="search" id="refQ" inputmode="search" placeholder="Ej.: 12345 o CT-12345" autocomplete="off">
       <button class="pri" id="refGo" type="submit">Buscar nº</button>
     </div>
     <label class="chk"><input type="checkbox" id="refExact" checked> Número exacto (si no, también los que lo contienen)</label>
+    <label class="chk"><input type="checkbox" id="autoGo" checked> Abrir Google Maps directamente si sale un solo CT</label>
     <button id="gps" type="button" title="Ver los CT que tengo cerca">Ver los CT cerca de mi ubicación</button>
   </form>
   <div class="ctl">
@@ -173,7 +174,7 @@ const netErr = e => status(/fetch|network/i.test(e.message) ? 'No se pudo conect
 async function search(){
   let q;
   try { q = buildQuery(); } catch(e){ status(e.message, true); return; }
-  $('go').disabled = true; byRef = '';
+  $('go').disabled = true; byRef = ''; addrRun++;
   status('Consultando OpenStreetMap… (una provincia puede tardar 30-90 s)');
   try { all = await overpass(q); apply(); }
   catch(e){ netErr(e); }
@@ -187,14 +188,20 @@ async function refSearch(ev){
   const lit = raw.replace(/["\\]/g, '').replace(/[.*+?^${}()|[\]]/g, '\\$&');
   const pat = $('refExact').checked ? `(^|[^0-9A-Za-z])${lit}([^0-9A-Za-z]|$)` : lit;
   const ovp = pat.replace(/\\/g, '\\\\');
-  const q = `[out:json][timeout:180];area["ISO3166-2"="ES-AN"]->.a;nwr["power"~"^(substation|transformer)$"][~"^(ref|name|description|ref:.*)$"~"${ovp}",i](area.a);out center tags;`;
+  const q = `[out:json][timeout:180];area["ISO3166-2"="ES-SE"]->.a;nwr["power"~"^(substation|transformer)$"][~"^(ref|name|description|ref:.*)$"~"${ovp}",i](area.a);out center tags;`;
   $('refGo').disabled = true; $('refQ').blur();
   all = []; shown = []; layer.clearLayers(); $('list').innerHTML = ''; $('stats').innerHTML = '';
-  status(`Buscando el CT «${raw}» en toda Andalucía…`);
+  status(`Buscando el CT «${raw}» en la provincia de Sevilla…`);
   try {
     all = await overpass(q); byRef = raw; $('q').value = '';
     apply();
+    if (shown.length === 1 && $('autoGo').checked) {
+      status(`CT «${raw}» encontrado. Abriendo Google Maps…`);
+      location.href = gmaps(shown[0]);
+      return;
+    }
     if (shown.length === 1) layer.zoomToShowLayer(shown[0].m, () => shown[0].m.openPopup());
+    addresses(shown.slice(0, 10));
     if (shown.length) $('list').scrollIntoView({behavior: 'smooth', block: 'start'});
   } catch(e){ netErr(e); }
   finally { $('refGo').disabled = false; }
@@ -228,6 +235,26 @@ function apply(){
   render();
 }
 
+// Dirección aproximada (calle y municipio) a partir de las coordenadas, con Nominatim de OpenStreetMap.
+let addrRun = 0;
+async function addresses(list){
+  const run = ++addrRun;
+  for (const p of list) {
+    if (run !== addrRun) return;
+    if (!p.addr) {
+      try {
+        const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&accept-language=es&lat=${p.lat}&lon=${p.lon}`);
+        const a = (await r.json()).address || {};
+        p.addr = [[a.road || a.pedestrian || a.footway || a.path, a.house_number].filter(Boolean).join(' '),
+          a.neighbourhood || a.suburb || a.hamlet, a.city || a.town || a.village || a.municipality].filter(Boolean).join(', ');
+      } catch { p.addr = ''; }
+      await new Promise(res => setTimeout(res, 1100));
+    }
+    const el = document.getElementById('addr-' + shown.indexOf(p));
+    if (el && p.addr) el.textContent = 'Dirección aprox.: ' + p.addr;
+  }
+}
+
 function gmaps(p){ return `https://www.google.com/maps/search/?api=1&query=${p.lat.toFixed(6)}%2C${p.lon.toFixed(6)}`; }
 
 function popup(p){
@@ -259,6 +286,7 @@ function render(){
     `<li class="${shown.length === 1 ? 'one' : ''}"><a class="go" href="${gmaps(p)}" target="_blank" rel="noopener">
        <b>${esc(p.ref ? 'CT ' + p.ref.replace(/^c\.?\s*t\.?[\s-]*/i, '') : (p.name || LBL[p.kind]))}</b>
        <small>${esc([p.ref && p.name, LBL[p.kind], p.operator || 'sin operador', p.place].filter(Boolean).join(' · '))}</small>
+       <small class="addr" id="addr-${i}">${p.addr ? esc('Dirección aprox.: ' + p.addr) : ''}</small>
        <span class="gm">Abrir en Google Maps ›</span></a>
        <button class="see" type="button" data-i="${i}">Ver en el mapa</button></li>`).join('')
     + (shown.length > max ? `<li class="more"><small>…y ${shown.length - max} más (filtra la lista o exporta)</small></li>` : '');
@@ -328,6 +356,8 @@ $('gps').onclick = () => {
 };
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 try { if (matchMedia('(max-width:760px)').matches) $('opts').open = false; } catch {}
+try { const v = localStorage.getItem('ct-autoGo'); if (v !== null) $('autoGo').checked = v === '1'; } catch {}
+$('autoGo').addEventListener('change', () => { try { localStorage.setItem('ct-autoGo', $('autoGo').checked ? '1' : '0'); } catch {} });
 }
 </script>
 </body>
