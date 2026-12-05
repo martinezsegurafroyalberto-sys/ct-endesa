@@ -112,7 +112,8 @@ summary{cursor:pointer;min-height:28px}
         <option>https://overpass-api.de/api/interpreter</option>
         <option>https://overpass.kumi.systems/api/interpreter</option>
         <option>https://overpass.private.coffee/api/interpreter</option>
-      </select></p>
+        <option>https://maps.mail.ru/osm/tools/overpass/api/interpreter</option>
+      </select><br>Si uno falla, la app prueba sola con los demás.</p>
     </details>
   </div>
   <ul id="list"></ul>
@@ -161,15 +162,35 @@ function classify(t){
   return v >= 30000 ? 'sub' : 'ct';
 }
 
+// Prueba el servidor elegido y, si falla (saturado, caído o sin respuesta), los demás, dos rondas.
 async function overpass(q){
-  const r = await fetch($('srv').value, {method:'POST', body: 'data=' + encodeURIComponent(q),
-    headers:{'Content-Type':'application/x-www-form-urlencoded'}});
-  if (!r.ok) throw new Error(r.status === 429 || r.status === 504
-    ? 'El servidor está ocupado. Espera un minuto o cambia de servidor en "Notas".'
-    : 'Error del servidor: HTTP ' + r.status);
-  return parse(await r.json());
+  const opts = [...$('srv').options].map(o => o.value);
+  const first = $('srv').value;
+  const order = [first, ...opts.filter(u => u !== first)];
+  const base = $('status').textContent;
+  let last = '';
+  for (let round = 0; round < 2; round++) {
+    for (const [n, url] of order.entries()) {
+      if (round || n) status(`El servidor ${n + 1} no responde (${last}). Probando otro… (${round * order.length + n + 1}/${order.length * 2})`);
+      const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 90000);
+      try {
+        const r = await fetch(url, {method:'POST', body: 'data=' + encodeURIComponent(q), signal: ctl.signal,
+          headers:{'Content-Type':'application/x-www-form-urlencoded'}});
+        if (!r.ok) { last = 'error ' + r.status; continue; }
+        const d = await r.json();
+        if (d.remark && /runtime error|timed out|out of memory/i.test(d.remark) && !d.elements?.length) { last = 'tiempo agotado'; continue; }
+        $('srv').value = url; status(base);
+        return parse(d);
+      } catch (e) { last = e.name === 'AbortError' ? 'tiempo agotado' : 'sin conexión'; }
+      finally { clearTimeout(t); }
+    }
+    await new Promise(res => setTimeout(res, 3000));
+  }
+  throw new Error(last === 'sin conexión'
+    ? 'No se pudo conectar con ningún servidor. Comprueba que tienes internet.'
+    : 'Los servidores de OpenStreetMap están saturados ahora mismo. Espera un par de minutos y vuelve a intentarlo.');
 }
-const netErr = e => status(/fetch|network/i.test(e.message) ? 'No se pudo conectar. Comprueba tu conexión o cambia de servidor en "Notas".' : e.message, true);
+const netErr = e => status(e.message, true);
 
 async function search(){
   let q;
