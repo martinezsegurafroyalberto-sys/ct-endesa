@@ -1,0 +1,33 @@
+name: Actualizar datos de CT de Sevilla
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * 1"   # cada lunes de madrugada
+  push:
+    branches: [main]
+    paths: [".github/workflows/datos.yml", "scripts/descargar_datos.py"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: datos
+  cancel-in-progress: false
+
+jobs:
+  descargar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python scripts/descargar_datos.py
+      - name: Guardar cambios
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/sevilla.json
+          git diff --cached --quiet || (git commit -m "Actualizar datos de CT de Sevilla" && git push)

@@ -172,7 +172,7 @@ async function overpass(q){
   for (let round = 0; round < 2; round++) {
     for (const [n, url] of order.entries()) {
       if (round || n) status(`El servidor ${n + 1} no responde (${last}). Probando otro… (${round * order.length + n + 1}/${order.length * 2})`);
-      const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 90000);
+      const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 45000);
       try {
         const r = await fetch(url, {method:'POST', body: 'data=' + encodeURIComponent(q), signal: ctl.signal,
           headers:{'Content-Type':'application/x-www-form-urlencoded'}});
@@ -186,13 +186,34 @@ async function overpass(q){
     }
     await new Promise(res => setTimeout(res, 3000));
   }
-  throw new Error(last === 'sin conexión'
-    ? 'No se pudo conectar con ningún servidor. Comprueba que tienes internet.'
+  throw new Error(navigator.onLine === false
+    ? 'No tienes conexión a internet ahora mismo.'
     : 'Los servidores de OpenStreetMap están saturados ahora mismo. Espera un par de minutos y vuelve a intentarlo.');
 }
 const netErr = e => status(e.message, true);
 
+// Datos de Sevilla guardados en la propia web (se actualizan solos cada semana).
+let local = null;
+async function sevilla(){
+  if (local) return local;
+  try {
+    const r = await fetch('data/sevilla.json', {cache: 'no-cache'});
+    if (!r.ok) return null;
+    const d = await r.json();
+    if (!d.elementos?.length) return null;
+    local = {fecha: d.fecha, puntos: parse({elements: d.elementos.map(e => {
+      const [type, id] = e.id.split('/'); return {type, id, lat: e.lat, lon: e.lon, tags: e.tags};
+    })})};
+    return local;
+  } catch { return null; }
+}
+const fechaES = f => f ? f.split('-').reverse().join('/') : '';
+
 async function search(){
+  if ($('zona').value === 'ES-SE') {
+    const loc = await sevilla();
+    if (loc) { byRef = ''; addrRun++; all = loc.puntos; apply(); status($('status').textContent + ` (datos del ${fechaES(loc.fecha)})`); return; }
+  }
   let q;
   try { q = buildQuery(); } catch(e){ status(e.message, true); return; }
   $('go').disabled = true; byRef = ''; addrRun++;
@@ -214,7 +235,12 @@ async function refSearch(ev){
   all = []; shown = []; layer.clearLayers(); $('list').innerHTML = ''; $('stats').innerHTML = '';
   status(`Buscando el CT «${raw}» en la provincia de Sevilla…`);
   try {
-    all = await overpass(q); byRef = raw; $('q').value = '';
+    const loc = await sevilla();
+    if (loc) {
+      const re = new RegExp(pat, 'i'), keyRe = /^(ref|name|description|ref:.*)$/;
+      all = loc.puntos.filter(p => Object.entries(p.tags).some(([k, v]) => keyRe.test(k) && re.test(v)));
+    } else all = await overpass(q);
+    byRef = raw; $('q').value = '';
     apply();
     if (shown.length === 1 && $('autoGo').checked) {
       status(`CT «${raw}» encontrado. Abriendo Google Maps…`);
@@ -299,7 +325,7 @@ function render(){
   $('stats').innerHTML = Object.keys(c).filter(k => c[k]).map(k =>
     `<span class="pill" style="border-color:${COL[k]}">${esc(LBL[k])}: ${c[k]}</span>`).join('');
   status(byRef
-    ? (shown.length ? `${shown.length} resultado${shown.length > 1 ? 's' : ''} para el nº «${byRef}».` : `No hay ningún CT con el nº «${byRef}» en OpenStreetMap. Prueba sin «Número exacto».`)
+    ? (shown.length ? `${shown.length} resultado${shown.length > 1 ? 's' : ''} para el nº «${byRef}».` : `No hay ningún CT con el nº «${byRef}» en OpenStreetMap${local ? ' (datos del ' + fechaES(local.fecha) + ')' : ''}. Prueba sin «Número exacto».`)
     : `${shown.length} de ${all.length} elementos descargados.`);
   const max = 500;
   $('q').classList.toggle('hide', !!byRef || all.length < 2);
