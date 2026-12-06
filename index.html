@@ -50,6 +50,14 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 #list li.one a.go{padding:16px}#list li.one b{font-size:18px}#list li.one .gm{font-size:16px;padding:12px 16px;display:block;text-align:center}
 #list li.more{padding:10px 16px}
 .hide{display:none!important}
+.mis{padding:12px 16px;border-bottom:1px solid var(--line);display:block}
+.mis>summary{font-weight:600;font-size:15px}
+.mis .hint{font-size:13px;color:var(--mut);margin:8px 0}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+.grid2 input{font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+label.btn{display:inline-flex;align-items:center;font-size:14px;padding:9px 12px;border-radius:8px;border:1px solid var(--line);min-height:40px;cursor:pointer;color:var(--ink)}
+#list .fix{display:inline-block;margin:6px 0 0 8px;font-size:13px;color:var(--acc);text-decoration:underline;background:none;border:0;padding:4px;min-height:0}
+.prec{color:var(--warn)!important}
 #map{height:100%}
 .dot{width:12px;height:12px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px #0006}
 .pop td{padding:1px 6px 1px 0;vertical-align:top;font-size:12px}
@@ -76,6 +84,20 @@ summary{cursor:pointer;min-height:28px}
     <label class="chk"><input type="checkbox" id="autoGo" checked> Abrir Google Maps directamente si sale un solo CT</label>
     <button id="gps" type="button" title="Ver los CT que tengo cerca">Ver los CT cerca de mi ubicación</button>
   </form>
+  <details class="mis" id="mis"><summary>Mis CT <span id="misN"></span></summary>
+    <p class="hint">Tu lista privada: se guarda solo en este móvil y la búsqueda por número mira aquí primero.</p>
+    <form id="addForm" class="grid2">
+      <input id="addNum" inputmode="numeric" placeholder="Nº del CT" aria-label="Número del CT" required>
+      <input id="addName" placeholder="Nombre (opcional)" aria-label="Nombre del CT">
+      <button type="submit" class="pri">Guardar con mi ubicación</button>
+      <button type="button" id="addMap">Guardar tocando el mapa</button>
+    </form>
+    <div class="row">
+      <label class="btn">Importar archivo<input type="file" id="imp" accept=".json,application/json" hidden></label>
+      <button type="button" id="exp">Copia de seguridad</button>
+      <button type="button" id="del">Borrar todos</button>
+    </div>
+  </details>
   <div class="ctl">
     <details id="opts" open><summary>Buscar por zona</summary><div>
     <label>Zona de búsqueda
@@ -126,8 +148,8 @@ summary{cursor:pointer;min-height:28px}
 {
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const COL = {ct:'#1240e0', trf:'#0e9f6e', sub:'#d92d20'};
-const LBL = {ct:'Centro de transformación', trf:'Transformador poste/intemperie', sub:'Subestación'};
+const COL = {ct:'#1240e0', trf:'#0e9f6e', sub:'#d92d20', mio:'#f79009'};
+const LBL = {ct:'Centro de transformación', trf:'Transformador poste/intemperie', sub:'Subestación', mio:'Mis CT'};
 
 const map = L.map('map').setView([37.39, -5.99], 11);
 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -192,6 +214,26 @@ async function overpass(q){
 }
 const netErr = e => status(e.message, true);
 
+// ---- Mis CT: lista privada guardada solo en este dispositivo ----
+const MIS_KEY = 'ct-mis';
+let mis = [];
+try { mis = JSON.parse(localStorage.getItem(MIS_KEY) || '[]'); } catch { mis = []; }
+const PREC = {exacta: 'ubicación exacta', calle: 'ubicación aproximada (calle)', lugar: 'ubicación aproximada (edificio o lugar)', zona: 'ubicación muy aproximada (zona del plano)'};
+function guardarMis(){
+  try { localStorage.setItem(MIS_KEY, JSON.stringify(mis)); } catch { status('No se pudo guardar en este móvil (¿modo privado?).', true); }
+  $('misN').textContent = mis.length ? `(${mis.length})` : '';
+}
+const misPunto = c => ({id: 'mio/' + c.num, lat: c.lat, lon: c.lon, kind: 'mio', mine: true, prec: c.precision,
+  tags: {ref: c.num, name: c.nombre || '', 'ubicación': PREC[c.precision] || '', ...(c.ref_lugar ? {'referencia': c.ref_lugar} : {}), ...(c.planos?.length ? {planos: c.planos.join(' | ')} : {})},
+  name: c.nombre || '', ref: c.num, operator: 'De tus planos', place: c.ref_lugar || ''});
+function upsertMio(c, forzar){
+  const i = mis.findIndex(x => x.num === c.num);
+  if (i < 0) mis.push(c);
+  else if (forzar || mis[i].precision !== 'exacta') mis[i] = {...mis[i], ...c};
+  else return false;
+  return true;
+}
+
 // Datos de Sevilla guardados en la propia web (se actualizan solos cada semana).
 let local = null;
 async function sevilla(){
@@ -235,11 +277,17 @@ async function refSearch(ev){
   all = []; shown = []; layer.clearLayers(); $('list').innerHTML = ''; $('stats').innerHTML = '';
   status(`Buscando el CT «${raw}» en la provincia de Sevilla…`);
   try {
-    const loc = await sevilla();
-    if (loc) {
-      const re = new RegExp(pat, 'i'), keyRe = /^(ref|name|description|ref:.*)$/;
-      all = loc.puntos.filter(p => Object.entries(p.tags).some(([k, v]) => keyRe.test(k) && re.test(v)));
-    } else all = await overpass(q);
+    const re = new RegExp(pat, 'i');
+    const mios = mis.filter(c => c.lat != null && re.test(c.num)).map(misPunto);
+    let osm = [];
+    if (!mios.length) {
+      const loc = await sevilla();
+      if (loc) {
+        const keyRe = /^(ref|name|description|ref:.*)$/;
+        osm = loc.puntos.filter(p => Object.entries(p.tags).some(([k, v]) => keyRe.test(k) && re.test(v)));
+      } else osm = await overpass(q);
+    }
+    all = [...mios, ...osm];
     byRef = raw; $('q').value = '';
     apply();
     if (shown.length === 1 && $('autoGo').checked) {
@@ -321,7 +369,7 @@ function render(){
     p.m = m; return m;
   });
   layer.addLayers(markers);
-  const c = {ct:0, trf:0, sub:0}; shown.forEach(p => c[p.kind]++);
+  const c = {mio:0, ct:0, trf:0, sub:0}; shown.forEach(p => c[p.kind]++);
   $('stats').innerHTML = Object.keys(c).filter(k => c[k]).map(k =>
     `<span class="pill" style="border-color:${COL[k]}">${esc(LBL[k])}: ${c[k]}</span>`).join('');
   status(byRef
@@ -333,8 +381,10 @@ function render(){
     `<li class="${shown.length === 1 ? 'one' : ''}"><a class="go" href="${gmaps(p)}" target="_blank" rel="noopener">
        <b>${esc(p.ref ? 'CT ' + p.ref.replace(/^c\.?\s*t\.?[\s-]*/i, '') : (p.name || LBL[p.kind]))}</b>
        <small>${esc([p.ref && p.name, LBL[p.kind], p.operator || 'sin operador', p.place].filter(Boolean).join(' · '))}</small>
+       ${p.mine ? `<small class="${p.prec === 'exacta' ? '' : 'prec'}">${esc(PREC[p.prec] || '')}</small>` : ''}
        <small class="addr" id="addr-${i}">${p.addr ? esc('Dirección aprox.: ' + p.addr) : ''}</small>
        <span class="gm">Abrir en Google Maps ›</span></a>
+       ${p.mine && p.prec !== 'exacta' ? `<button class="fix" type="button" data-fix="${esc(p.ref)}">Estoy en este CT: fijar su ubicación exacta</button>` : ''}
        <button class="see" type="button" data-i="${i}">Ver en el mapa</button></li>`).join('')
     + (shown.length > max ? `<li class="more"><small>…y ${shown.length - max} más (filtra la lista o exporta)</small></li>` : '');
   ['xcsv','xgeo','xkml'].forEach(id => $(id).disabled = !shown.length);
@@ -342,6 +392,12 @@ function render(){
 }
 
 $('list').addEventListener('click', e => {
+  const f = e.target.closest('button.fix');
+  if (f) { e.preventDefault(); conGPS(pos => {
+      const c = mis.find(x => x.num === f.dataset.fix); if (!c) return;
+      Object.assign(c, {lat: +pos.coords.latitude.toFixed(6), lon: +pos.coords.longitude.toFixed(6), precision: 'exacta', ref_lugar: 'Fijada en el sitio'});
+      guardarMis(); status(`Ubicación exacta guardada para el CT ${c.num}.`); f.remove();
+    }); return; }
   const b = e.target.closest('button.see'); if (!b) return;
   const p = shown[+b.dataset.i]; if (!p) return;
   $('map').scrollIntoView({behavior: 'smooth', block: 'center'});
@@ -401,6 +457,61 @@ $('gps').onclick = () => {
   };
   getPos(true, false);
 };
+function conGPS(ok){
+  if (!navigator.geolocation || !window.isSecureContext) { status('La ubicación no está disponible aquí (abre la app desde su dirección https).', true); return; }
+  status('Obteniendo tu ubicación…');
+  navigator.geolocation.getCurrentPosition(ok, err => status(err.code === 1 ? 'Permiso de ubicación denegado.' : 'No se pudo obtener la ubicación.', true),
+    {enableHighAccuracy: true, timeout: 20000, maximumAge: 0});
+}
+let addPendiente = null;
+$('addForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const num = $('addNum').value.trim().replace(/\D/g, ''); if (!num) return;
+  conGPS(pos => {
+    upsertMio({num, nombre: $('addName').value.trim(), lat: +pos.coords.latitude.toFixed(6), lon: +pos.coords.longitude.toFixed(6), precision: 'exacta', ref_lugar: 'Guardado en el sitio'}, true);
+    guardarMis(); status(`CT ${num} guardado con tu ubicación.`); $('addNum').value = ''; $('addName').value = '';
+  });
+});
+$('addMap').onclick = () => {
+  const num = $('addNum').value.trim().replace(/\D/g, '');
+  if (!num) { status('Escribe primero el número del CT.', true); $('addNum').focus(); return; }
+  addPendiente = {num, nombre: $('addName').value.trim()};
+  status(`Toca en el mapa el sitio exacto del CT ${num}.`);
+  $('map').scrollIntoView({behavior: 'smooth', block: 'center'});
+};
+map.on('click', e => {
+  if (!addPendiente) return;
+  upsertMio({...addPendiente, lat: +e.latlng.lat.toFixed(6), lon: +e.latlng.lng.toFixed(6), precision: 'exacta', ref_lugar: 'Marcado en el mapa'}, true);
+  guardarMis(); status(`CT ${addPendiente.num} guardado en el punto que has tocado.`);
+  addPendiente = null; $('addNum').value = ''; $('addName').value = '';
+});
+$('imp').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const d = JSON.parse(await f.text());
+    const lista = Array.isArray(d) ? d : d.cts;
+    if (!Array.isArray(lista)) throw new Error();
+    let n = 0, kept = 0;
+    for (const c of lista) {
+      if (!c || !c.num || c.lat == null || c.lon == null) continue;
+      if (upsertMio({num: String(c.num), nombre: c.nombre || '', lat: +c.lat, lon: +c.lon, precision: c.precision || 'calle', ref_lugar: c.ref_lugar || '', planos: c.planos || []}, false)) n++; else kept++;
+    }
+    guardarMis();
+    status(`Importados ${n} CT${kept ? ` (${kept} ya tenían ubicación exacta tuya y no se han cambiado)` : ''}. Total en tu lista: ${mis.length}.`);
+  } catch { status('Ese archivo no es una lista de CT válida.', true); }
+  e.target.value = '';
+});
+$('exp').onclick = () => {
+  if (!mis.length) { status('Tu lista está vacía.', true); return; }
+  download(`mis-ct-${stamp()}.json`, JSON.stringify({tipo: 'mis-ct', version: 1, fecha: stamp(), cts: mis}), 'application/json');
+};
+$('del').onclick = () => {
+  if (!mis.length) return;
+  if (!confirm(`¿Borrar los ${mis.length} CT de tu lista? Haz antes una copia de seguridad si la quieres conservar.`)) return;
+  mis = []; guardarMis(); status('Lista de CT borrada.');
+};
+guardarMis();
+
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 try { if (matchMedia('(max-width:760px)').matches) $('opts').open = false; } catch {}
 try { const v = localStorage.getItem('ct-autoGo'); if (v !== null) $('autoGo').checked = v === '1'; } catch {}
