@@ -1,5 +1,5 @@
 // Guarda la app para que abra rápido y sin cobertura (las búsquedas sí necesitan internet).
-const C = 'ct-endesa-v7';
+const C = 'ct-endesa-v8';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-180.png',
   'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css', 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
   'https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css',
